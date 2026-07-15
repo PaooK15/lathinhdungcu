@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trò Chơi Lật Hình Bé Yêu</title>
+    <!-- Tailwind CSS cho layout và styling cơ bản -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js cho hiệu ứng âm thanh -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        /* Nền chấm bi pastel dễ thương cho bé */
+        body {
+            background-color: #fdf2f8; /* Pink-50 */
+            background-image: radial-gradient(#fbcfe8 20%, transparent 20%), radial-gradient(#fbcfe8 20%, transparent 20%);
+            background-size: 40px 40px;
+            background-position: 0 0, 20px 20px;
+            font-family: 'Inter', 'Comic Sans MS', sans-serif;
+            overflow-x: hidden;
+            touch-action: manipulation; /* Ngăn zoom khi double tap trên điện thoại */
+        }
+
+        .game-title {
+            text-shadow: 2px 2px 0px #fff, -2px -2px 0px #fff, 2px -2px 0px #fff, -2px 2px 0px #fff, 4px 4px 8px rgba(0,0,0,0.1);
+        }
+
+        /* Khung chứa các thẻ bài (3x4 grid) */
+        .game-board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            max-width: 100%;
+            margin: 0 auto;
+            perspective: 1000px;
+        }
+
+        @media (min-width: 640px) {
+            .game-board {
+                grid-template-columns: repeat(4, 1fr);
+                gap: 20px;
+            }
+        }
+
+        /* 3D Flip Card Styles */
+        .memory-card {
+            width: 85px;
+            height: 110px;
+            position: relative;
+            transform-style: preserve-3d;
+            transition: transform 0.6s cubic-bezier(0.4, 0.2, 0.2, 1);
+            cursor: pointer;
+            /* Thêm viền cho thẻ bài */
+            border-radius: 18px; /* Bo góc tròn hơn một chút để bao viền */
+            box-shadow: 0 6px 10px rgba(0,0,0,0.15), 0 0 0 3px #f9a8d4; /* Đổ bóng và viền hồng */
+        }
+
+        @media (min-width: 400px) {
+            .memory-card {
+                width: 100px;
+                height: 130px;
+            }
+        }
+
+        @media (min-width: 640px) {
+            .memory-card {
+                width: 120px;
+                height: 150px;
+            }
+        }
+
+        .memory-card:active {
+            transform: scale(0.95);
+            transition: transform 0.1s;
+        }
+
+        .memory-card.flip {
+            transform: rotateY(180deg);
+        }
+
+        .memory-card.matched {
+            /* Hiệu ứng khi lật đúng: đổi màu viền và rung nhẹ */
+            box-shadow: 0 0 0 4px #fde047, 0 8px 15px rgba(253, 224, 71, 0.5); /* Viền vàng và bóng sáng */
+            animation: pulse-match 0.5s ease-in-out;
+            pointer-events: none;
+        }
+
+        @keyframes pulse-match {
+            0% { transform: rotateY(180deg) scale(1); }
+            50% { transform: rotateY(180deg) scale(1.1); }
+            100% { transform: rotateY(180deg) scale(1); }
+        }
+
+        .front-face, .back-face {
+            width: 100%;
+            height: 100%;
+            position: absolute;
+            backface-visibility: hidden;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            /* Loại bỏ viền cũ vì đã có viền ở .memory-card */
+            border: none; 
+        }
+
+        /* Mặt chứa hình ảnh (Mặt trước khi lật) */
+        .front-face {
+            background-color: #ffffff;
+            transform: rotateY(180deg);
+        }
+
+        .front-face img {
+            width: 85%;
+            height: 85%;
+            object-fit: contain;
+        }
+
+        /* Mặt úp (Mặt sau của thẻ) */
+        .back-face {
+            background: linear-gradient(135deg, #f87171, #fbbf24);
+            font-size: 2.5rem;
+            color: white;
+            text-shadow: 1px 1px 3px rgba(0,0,0,0.2);
+            background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,255,255,0.1) 10px, rgba(255,255,255,0.1) 20px);
+        }
+
+        /* Màn hình chiến thắng */
+        #win-screen {
+            backdrop-filter: blur(5px);
+            transition: opacity 0.5s ease;
+        }
+        
+        .bounce-in {
+            animation: bounceIn 1s cubic-bezier(0.36, 0, 0.66, -0.56) forwards;
+        }
+
+        @keyframes bounceIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* Canvas pháo hoa */
+        #fireworks-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div class="text-center mb-6 z-10">
+        <h1 class="text-4xl md:text-5xl font-extrabold text-pink-500 game-title tracking-wide">
+            Tìm Hình Giống Nhau
+        </h1>
+        <p class="text-gray-600 mt-2 font-semibold text-lg">Bé hãy lật 2 hình giống nhau nhé!</p>
+    </div>
+
+    <!-- Nơi chứa các thẻ bài -->
+    <div id="game-board" class="game-board z-10">
+        <!-- Các thẻ bài sẽ được tạo bằng JavaScript -->
+    </div>
+
+    <!-- Overlay chúc mừng chiến thắng -->
+    <div id="win-screen" class="fixed inset-0 bg-white/70 hidden flex-col items-center justify-center z-40">
+        <div class="bg-white p-8 rounded-3xl shadow-2xl text-center bounce-in border-4 border-yellow-300 max-w-sm w-[90%]">
+            <div class="text-6xl mb-4">🌟🎉🌟</div>
+            <h2 class="text-4xl font-bold text-red-500 mb-2">Hoan Hô!</h2>
+            <p class="text-xl text-gray-700 font-medium mb-6">Bé giỏi quá, đã tìm được hết rồi!</p>
+            <button onclick="restartGame()" class="bg-gradient-to-r from-pink-500 to-orange-400 hover:from-pink-600 hover:to-orange-500 text-white font-bold py-3 px-8 rounded-full text-xl shadow-lg transform transition hover:scale-105 active:scale-95">
+                Chơi Lại Nào!
+            </button>
+        </div>
+    </div>
+
+    <!-- Canvas vẽ pháo hoa -->
+    <canvas id="fireworks-canvas"></canvas>
+
+    <script>
+        // Danh sách các file ảnh bạn cung cấp
+        const imageFiles = [
+            'butchi.png',
+            'datnang.png',
+            'hopmaunuoc.png',
+            'hopsapmau.png',
+            'quetinh.png',
+            'quyentap.png'
+        ];
+
+        // Biến trạng thái trò chơi
+        let cards = [];
+        let hasFlippedCard = false;
+        let lockBoard = false;
+        let firstCard, secondCard;
+        let matchedPairs = 0;
+        let isAudioInitialized = false;
+
+        // --- CÀI ĐẶT ÂM THANH (Tone.js) ---
+        let synth;
+        
+        function initAudio() {
+            if (isAudioInitialized) return;
+            Tone.start();
+            // Sử dụng PolySynth để tạo âm thanh mềm mại, vui nhộn
+            synth = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: "sine" },
+                envelope: { attack: 0.02, decay: 0.1, sustain: 0.1, release: 1 }
+            }).toDestination();
+            synth.volume.value = -5; // Giảm âm lượng một chút
+            isAudioInitialized = true;
+        }
+
+        function playTingTing() {
+            if (!isAudioInitialized) return;
+            // Phát hợp âm (2 nốt liên tiếp) giống tiếng "ting ting"
+            const now = Tone.now();
+            synth.triggerAttackRelease("E5", "8n", now);
+            synth.triggerAttackRelease("G5", "8n", now + 0.15);
+        }
+
+        function playWrong() {
+            if (!isAudioInitialized) return;
+            // Âm thanh trầm, ngắn báo lật sai
+            synth.triggerAttackRelease("C4", "16n");
+        }
+
+        function playFlip() {
+            if (!isAudioInitialized) return;
+            // Tiếng lật bài nhẹ
+            synth.triggerAttackRelease("G4", "32n");
+        }
+
+        function playWinFanfare() {
+            if (!isAudioInitialized) return;
+            // Khúc nhạc chiến thắng vui nhộn
+            const now = Tone.now();
+            synth.triggerAttackRelease("C5", "8n", now);
+            synth.triggerAttackRelease("E5", "8n", now + 0.2);
+            synth.triggerAttackRelease("G5", "8n", now + 0.4);
+            synth.triggerAttackRelease("C6", "4n", now + 0.6);
+        }
+
+        function createBoard() {
+            const gameBoard = document.getElementById('game-board');
+            gameBoard.innerHTML = '';
+            matchedPairs = 0;
+            
+            // Ẩn màn hình chiến thắng nếu đang bật
+            const winScreen = document.getElementById('win-screen');
+            winScreen.classList.add('hidden');
+            winScreen.classList.remove('flex');
+            stopFireworks();
+
+            // Nhân đôi danh sách ảnh để tạo thành các cặp
+            cards = [...imageFiles, ...imageFiles];
+            
+            // Xáo trộn thẻ (Thuật toán Fisher-Yates)
+            for (let i = cards.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [cards[i], cards[j]] = [cards[j], cards[i]];
+            }
+
+            // Tạo các phần tử HTML cho thẻ
+            cards.forEach((imageSrc, index) => {
+                const cardElement = document.createElement('div');
+                cardElement.classList.add('memory-card');
+                cardElement.dataset.image = imageSrc;
+
+                // Để phòng trường hợp bạn mở file lên mà chưa có hình trong folder,
+                // code sẽ sử dụng emoji thay thế làm placeholder thông qua sự kiện onerror
+                cardElement.innerHTML = `
+                    <div class="front-face">
+                        <img src="${imageSrc}" alt="card image" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                        <div style="display:none; font-size:3rem;">🖼️</div>
+                    </div>
+                    <div class="back-face">
+                        ?
+                    </div>
+                `;
+
+                cardElement.addEventListener('click', flipCard);
+                gameBoard.appendChild(cardElement);
+            });
+        }
+
+        function flipCard() {
+            initAudio(); // Khởi tạo âm thanh trong lần tương tác đầu tiên
+            
+            if (lockBoard) return;
+            if (this === firstCard) return;
+
+            this.classList.add('flip');
+            playFlip();
+
+            if (!hasFlippedCard) {
+                // Lật thẻ thứ nhất
+                hasFlippedCard = true;
+                firstCard = this;
+                return;
+            }
+
+            // Lật thẻ thứ hai
+            secondCard = this;
+            checkForMatch();
+        }
+
+        function checkForMatch() {
+            // Kiểm tra thẻ có khớp không dựa vào tên file ảnh
+            let isMatch = firstCard.dataset.image === secondCard.dataset.image;
+
+            if (isMatch) {
+                disableCards();
+            } else {
+                unflipCards();
+            }
+        }
+
+        function disableCards() {
+            // Lật đúng
+            firstCard.removeEventListener('click', flipCard);
+            secondCard.removeEventListener('click', flipCard);
+            
+            firstCard.classList.add('matched');
+            secondCard.classList.add('matched');
+
+            playTingTing(); // Phát tiếng Ting Ting
+            resetBoard();
+            
+            matchedPairs++;
+            if (matchedPairs === imageFiles.length) {
+                setTimeout(showWinScreen, 500); // Đợi nửa giây rồi hiện chúc mừng
+            }
+        }
+
+        function unflipCards() {
+            // Lật sai
+            lockBoard = true;
+            setTimeout(() => playWrong(), 400);
+
+            setTimeout(() => {
+                firstCard.classList.remove('flip');
+                secondCard.classList.remove('flip');
+                resetBoard();
+            }, 1000); // 1 giây sau tự động úp lại
+        }
+
+        function resetBoard() {
+            [hasFlippedCard, lockBoard] = [false, false];
+            [firstCard, secondCard] = [null, null];
+        }
+
+        function showWinScreen() {
+            playWinFanfare();
+            const winScreen = document.getElementById('win-screen');
+            winScreen.classList.remove('hidden');
+            winScreen.classList.add('flex');
+            startFireworks();
+        }
+
+        function restartGame() {
+            createBoard();
+        }
+
+        // --- HỆ THỐNG PHÁO HOA TỰ YẾU (CANVAS) ---
+        const canvas = document.getElementById('fireworks-canvas');
+        const ctx = canvas.getContext('2d');
+        let particles = [];
+        let animationId;
+        
+        // Cập nhật kích thước canvas
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                // Vận tốc phát tán ngẫu nhiên hình tròn
+                const angle = Math.random() * Math.PI * 2;
+                const speed = Math.random() * 8 + 2;
+                this.vx = Math.cos(angle) * speed;
+                this.vy = Math.sin(angle) * speed;
+                this.alpha = 1;
+                this.decay = Math.random() * 0.02 + 0.01;
+                this.gravity = 0.05;
+                this.size = Math.random() * 4 + 2;
+            }
+            update() {
+                this.vx *= 0.95; // Lực cản không khí
+                this.vy *= 0.95;
+                this.vy += this.gravity; // Trọng lực
+                this.x += this.vx;
+                this.y += this.vy;
+                this.alpha -= this.decay;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fillStyle = this.color;
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function createExplosion(x, y) {
+            const colors = ['#FF1461', '#18FF92', '#5A87FF', '#FBF38C', '#FF8F00'];
+            for (let i = 0; i < 50; i++) {
+                const color = colors[Math.floor(Math.random() * colors.length)];
+                particles.push(new Particle(x, y, color));
+            }
+        }
+
+        let frameCount = 0;
+        function animateFireworks() {
+            animationId = requestAnimationFrame(animateFireworks);
+            // Làm trong suốt màn hình cũ để tạo hiệu ứng vệt sáng
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Tự động bắn pháo hoa ngẫu nhiên trên màn hình
+            frameCount++;
+            if (frameCount % 30 === 0) {
+                const x = Math.random() * canvas.width;
+                const y = Math.random() * canvas.height * 0.5 + canvas.height * 0.1; // Bắn ở nửa trên
+                createExplosion(x, y);
+            }
+
+            // Cập nhật và vẽ hạt
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                p.draw();
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        function startFireworks() {
+            if (!animationId) {
+                frameCount = 0;
+                particles = [];
+                animateFireworks();
+            }
+        }
+
+        function stopFireworks() {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                particles = [];
+            }
+        }
+
+        // Bắt đầu game khi tải xong
+        window.onload = function() {
+            createBoard();
+        };
+
+    </script>
+</body>
+</html>
